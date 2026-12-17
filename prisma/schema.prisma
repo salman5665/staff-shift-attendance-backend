@@ -1,0 +1,155 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  MANAGER
+  STAFF
+}
+
+enum Department {
+  WAREHOUSE
+  PACKAGING
+  STORE
+  OPERATIONS
+}
+
+enum StoreType {
+  WAREHOUSE
+  PACKAGING_HUB
+  FLAGSHIP_STORE
+  POPUP_STORE
+}
+
+enum ShiftStatus {
+  SCHEDULED
+  CANCELLED
+}
+
+enum AttendanceStatus {
+  CHECKED_IN
+  COMPLETED
+  LATE
+  ABSENT
+  HALF_DAY
+}
+
+model Store {
+  id        String    @id @default(cuid())
+  name      String
+  code      String    @unique
+  type      StoreType @default(FLAGSHIP_STORE)
+  city      String
+  address   String
+  timezone  String    @default("Asia/Kolkata")
+  isActive  Boolean   @default(true) @map("is_active")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  staff             User[]
+  shifts            Shift[]
+  attendanceRecords AttendanceRecord[]
+  overtimeRules     OvertimeRule[]
+
+  @@map("stores")
+}
+
+model User {
+  id           String     @id @default(cuid())
+  name         String
+  email        String     @unique
+  passwordHash String     @map("password_hash")
+  role         Role       @default(STAFF)
+  department   Department @default(STORE)
+  storeId      String?    @map("store_id")
+  isActive     Boolean    @default(true) @map("is_active")
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  store             Store?             @relation(fields: [storeId], references: [id], onDelete: SetNull)
+  shifts            Shift[]            @relation("StaffShifts")
+  createdShifts     Shift[]            @relation("CreatedShifts")
+  attendanceRecords AttendanceRecord[]
+
+  @@index([storeId])
+  @@index([role, department])
+  @@map("users")
+}
+
+model OvertimeRule {
+  id                     String      @id @default(cuid())
+  name                   String
+  department             Department?
+  storeId                String?     @map("store_id")
+  dailyThresholdMinutes  Int         @default(480) @map("daily_threshold_minutes")
+  weeklyThresholdMinutes Int         @default(2400) @map("weekly_threshold_minutes")
+  overtimeMultiplier     Float       @default(1.5) @map("overtime_multiplier")
+  weekendMultiplier      Float       @default(2.0) @map("weekend_multiplier")
+  isDefault              Boolean     @default(false) @map("is_default")
+  isActive               Boolean     @default(true) @map("is_active")
+  createdAt              DateTime    @default(now()) @map("created_at")
+  updatedAt              DateTime    @updatedAt @map("updated_at")
+
+  store             Store?             @relation(fields: [storeId], references: [id], onDelete: SetNull)
+  attendanceRecords AttendanceRecord[]
+
+  @@index([department, storeId])
+  @@map("overtime_rules")
+}
+
+model Shift {
+  id             String      @id @default(cuid())
+  staffId        String      @map("staff_id")
+  storeId        String      @map("store_id")
+  createdById    String      @map("created_by_id")
+  startTime      DateTime    @map("start_time")
+  endTime        DateTime    @map("end_time")
+  breakMinutes   Int         @default(30) @map("break_minutes")
+  roleDepartment Department  @map("role_department")
+  status         ShiftStatus @default(SCHEDULED)
+  notes          String?
+  createdAt      DateTime    @default(now()) @map("created_at")
+  updatedAt      DateTime    @updatedAt @map("updated_at")
+
+  staff             User               @relation("StaffShifts", fields: [staffId], references: [id], onDelete: Cascade)
+  store             Store              @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  createdBy         User               @relation("CreatedShifts", fields: [createdById], references: [id], onDelete: Restrict)
+  attendanceRecords AttendanceRecord[]
+
+  @@index([staffId, startTime, endTime])
+  @@index([storeId, startTime])
+  @@map("shifts")
+}
+
+model AttendanceRecord {
+  id              String           @id @default(cuid())
+  staffId         String           @map("staff_id")
+  shiftId         String?          @map("shift_id")
+  storeId         String           @map("store_id")
+  overtimeRuleId  String?          @map("overtime_rule_id")
+  checkIn         DateTime         @map("check_in")
+  checkOut        DateTime?        @map("check_out")
+  breakMinutes    Int              @default(0) @map("break_minutes")
+  status          AttendanceStatus @default(CHECKED_IN)
+  regularMinutes  Int              @default(0) @map("regular_minutes")
+  overtimeMinutes Int              @default(0) @map("overtime_minutes")
+  notes           String?
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+
+  staff        User          @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  shift        Shift?        @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+  store        Store         @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  overtimeRule OvertimeRule? @relation(fields: [overtimeRuleId], references: [id], onDelete: SetNull)
+
+  @@index([staffId, checkIn])
+  @@index([storeId, checkIn])
+  @@index([shiftId])
+  @@map("attendance_records")
+}
